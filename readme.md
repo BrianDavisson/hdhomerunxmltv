@@ -1,65 +1,75 @@
 # HDHomeRun XMLTV URL Generator
 
 This repository contains small scripts that discover an HDHomeRun tuner on your
-local network, read its `DeviceAuth` value, and print the corresponding
-HDHomeRun XMLTV guide URL. The URL points to SiliconDust's XMLTV service:
+local network, read its `DeviceAuth` value, print the corresponding
+HDHomeRun XMLTV guide URL, and download the guide as `xmltv.xml` beside the
+script. The URL points to SiliconDust's XMLTV service:
 
 ```text
 https://api.hdhomerun.com/api/xmltv?DeviceAuth=<DeviceAuth>
 ```
 
-Use the generated URL as **program guide data** in Jellyfin or Plex. It supplies
-TV listings; it does not provide the live TV stream, add a tuner to either
-server, or run a web server. Configure the HDHomeRun as a tuner separately.
+Use the URL or downloaded file as **program guide data** in Jellyfin or Plex.
+It supplies TV listings, not live TV streams, and does not add a tuner or run a
+web server. Configure the HDHomeRun as a tuner separately.
 
 ## Requirements
 
 - An HDHomeRun device configured and reachable on your local network.
 - Run the discovery script on a computer that can access the device's
   `discover.json` endpoint.
-- An internet connection from the media server to
-  `https://api.hdhomerun.com`.
+- An internet connection from the computer running the script to
+  `https://api.hdhomerun.com`. The media server also needs internet access to
+  that address if configured to use the URL rather than the downloaded file.
+- Write access to the script directory. Both scripts require elevated
+  privileges and modify a hosts file as described below.
 
-The scripts use `http://hdhomerun.local/discover.json` by default. If that
-hostname does not resolve on your network, use the Bash scripts'
-`HDHOMERUN_DISCOVER_URL` override with the device's discovery URL, for example
-`http://192.168.1.50/discover.json`.
+The scripts use `http://hdhomerun.local/discover.json` by default. Set
+`HDHOMERUN_DISCOVER_URL` to the device's discovery URL if that hostname does
+not resolve.
 
-## Generate the XMLTV URL
+## Generate the XMLTV URL and download the guide
 
 Run one of the scripts from this repository's directory:
 
-### Linux or macOS
+### Bash
 
-The standard Bash script requires `curl` and Python 3:
+`hdhomerunXMLTV.sh` requires Bash, `curl`, and standard shell utilities
+including `grep`, `sed`, `head`, `cut`, `mktemp`, `chmod`, and `mv`. It does
+not require Python.
 
-```bash
-bash hdhomerunXMLTV.sh
-```
+**Review the script before running it.** It currently requires root and
+attempts to edit a hosts file. Its sample definitions for `TARGET_IP`,
+`HOSTNAME`, and `HOSTS_FILE` are commented out; they must be supplied or
+configured for your system. If `HOSTS_FILE` is not set, the hosts-file
+operation fails, but the script can continue to discovery. Setting
+`HDHOMERUN_DISCOVER_URL` does not bypass the hosts-file operation. Do not
+run it against a hosts file you are not prepared to modify.
 
-If Python 3 is unavailable, use the alternative script, which requires `curl`
-and the standard `grep`, `head`, and `cut` utilities:
-
-```bash
-bash hdhomerunXMLTV-nopy.sh
-```
-
-To use a different discovery address with either Bash script:
-
-```bash
-HDHOMERUN_DISCOVER_URL="http://192.168.1.50/discover.json" bash hdhomerunXMLTV.sh
-```
+The Bash script extracts `DeviceAuth` using a text pattern, not a JSON parser;
+discovery responses with different JSON formatting may not match.
 
 ### Windows PowerShell
 
-The PowerShell script requires Windows PowerShell 5.0 or later:
+The PowerShell script requires Windows PowerShell 5.0 or later and an
+administrator PowerShell session. It updates the Windows hosts file before
+discovering the device. Set `HDHOMERUN_TARGET_IP` to the tuner's IP address,
+then run the script:
 
 ```powershell
+$env:HDHOMERUN_TARGET_IP = "192.168.1.50"
 .\hdhomerunXMLTV.ps1
 ```
 
-If `hdhomerun.local` does not resolve, set the discovery URL before running
-the script:
+The hostname defaults to `hdhomerun.local`; set `HDHOMERUN_HOSTNAME` to use
+a different hostname. The hosts file defaults to
+`%SystemRoot%\System32\drivers\etc\hosts`; set `HDHOMERUN_HOSTS_FILE` to
+use a different existing file. The script refuses to alter duplicate entries or
+entries shared with other hostnames. Hosts-file failures stop the script
+before discovery. If you change the hostname, also set the discovery URL to
+that hostname or the tuner's IP address.
+
+To use a different discovery address, set the override as well:
 
 ```powershell
 $env:HDHOMERUN_DISCOVER_URL = "http://192.168.1.50/discover.json"
@@ -73,8 +83,36 @@ you can run it for this invocation without changing the persistent policy:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\hdhomerunXMLTV.ps1
 ```
 
-Each script prints the generated URL and tests whether the endpoint responds to
-an HTTP `HEAD` request. Copy the complete URL from the output.
+Each script prints the generated URL and downloads the XMLTV feed to
+`xmltv.xml` in the script's directory, regardless of the current working
+directory. A successful download replaces the previous file; if the request
+fails or returns an empty response, the previous file is retained. The scripts
+do not validate the contents as XMLTV. Copy the URL if you want to configure
+your media server to fetch the feed directly.
+
+### Update automatically every four hours with cron
+
+The Bash script's hosts-file operation runs on **every invocation**, including
+cron runs. Review and configure it first, run it manually, and confirm the
+result before scheduling it. Cron must run it as root, supply the required
+hosts-file variables, and have the script's dependencies in its `PATH`.
+
+After that, an entry in root's crontab can use this schedule and command
+template. Replace the path and supply the configured variables in the
+crontab's environment:
+
+```cron
+0 */4 * * * /bin/bash "/absolute/path/to/hdhomerunXMLTV.sh" >/dev/null
+```
+
+The schedule runs at minute 0 every four hours. Standard output is discarded
+so the URL is not included in cron output; errors go to cron's configured
+error output or mail.
+
+Cron refreshes the file, not the Jellyfin or Plex guide itself. Configure the
+media server to use the local file and refresh its guide separately; its
+account or container must be able to read the file. Cron does not schedule the
+Windows PowerShell script.
 
 ## Add the feed to Jellyfin
 
@@ -87,8 +125,10 @@ configured with the HDHomeRun tuner.
    the tuner if you have not already configured it.
 4. In the **TV Guide Data Providers** section, click **+**.
 5. Select **XMLTV** as the provider.
-6. Enter a recognizable name and paste the complete generated XMLTV URL into
-   the provider's URL field. Save the provider.
+6. Enter a recognizable name and paste the complete generated XMLTV URL or the
+   absolute path to `xmltv.xml` into the provider's file/URL field. For a local
+   file, use a path accessible from the Jellyfin server or container. Save the
+   provider.
 7. Let Jellyfin download the guide data. In **Live TV**, use the provider's
    **Map Channels** action to match the XMLTV listings to the channels from
    your tuner.
@@ -117,8 +157,9 @@ switch an existing DVR to this feed, remove that DVR and set it up again.
    article says the country choice does not determine the XMLTV data.
 5. On the guide selection screen, choose **Have an XMLTV program guide on your
    server? Click here to use that instead**.
-6. Select the language, paste the complete generated URL into the XMLTV
-   filepath/URL field, and enter a guide name.
+6. Select the language, enter the complete generated URL or the absolute path
+   to `xmltv.xml` in the XMLTV filepath/URL field, and enter a guide name. A
+   local path must be accessible from the Plex server or container.
 7. Continue to channel mapping. Match the XMLTV listings to the HDHomeRun
    channels, and disable any channels you do not want in the guide.
 8. Finish setup and allow Plex to download the guide. Check **Live TV** in Plex
@@ -131,14 +172,13 @@ requirements for watching Live TV and using DVR in your account and region.
 
 - **The script cannot retrieve `discover.json`:** Confirm the computer running
   the script is on the same network as the HDHomeRun and that its discovery
-  URL is reachable. Try the device's IP address with the Bash override if
+  URL is reachable. Try the device's IP address with the discovery override if
   `hdhomerun.local` does not resolve.
 - **The script cannot find `DeviceAuth`:** Confirm the discovery response is
   valid and belongs to your HDHomeRun device.
-- **The script's URL test fails:** Confirm the computer has internet access and
-  can reach `https://api.hdhomerun.com`. A successful `HEAD` test is only a
-  connectivity check, not a guarantee that every guide channel will map
-  correctly.
+- **The guide download fails:** Confirm the computer has internet access, can
+  reach `https://api.hdhomerun.com`, and can write to the script directory.
+  The previous guide is retained on download failure.
 - **The URL works in the script but not in Jellyfin or Plex:** Ensure the
   media-server host/container can access the internet, check the provider/DVR
   status, and verify channel mapping.
