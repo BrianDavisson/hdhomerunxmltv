@@ -36,13 +36,41 @@ Run one of the scripts from this repository's directory:
 
 `hdhomerunXMLTV.sh` requires Bash, `curl`, and standard shell utilities
 including `grep`, `sed`, `head`, `cut`, `mktemp`, `chmod`, and `mv`. It does
-not require Python.
+not require Python. To schedule it, you also need a cron service and the
+`crontab` command.
+
+On Debian or Ubuntu, install `curl` and cron:
+
+```bash
+sudo apt update
+sudo apt install curl cron
+sudo systemctl enable --now cron
+```
+
+On Fedora or other systems using `dnf`, install `curl` and Cronie:
+
+```bash
+sudo dnf install curl cronie
+sudo systemctl enable --now crond
+```
+
+The service commands above apply to systems using systemd. On other systems,
+install and start cron using your platform's package manager and service
+manager. Check that the commands are available:
+
+```bash
+curl --version
+crontab -l
+```
+
+`crontab -l` may report that no crontab exists yet; that is normal before
+creating one. Cron is optional if you run the script manually.
 
 **Review the script before running it.** It currently requires root and
-attempts to edit a hosts file. Its sample definitions for `TARGET_IP`,
-`HOSTNAME`, and `HOSTS_FILE` are commented out; they must be supplied or
-configured for your system. If `HOSTS_FILE` is not set, the hosts-file
-operation fails, but the script can continue to discovery. Setting
+attempts to edit a hosts file. The definitions for `TARGET_IP` and
+`HOSTS_FILE` are commented out; they must be supplied or configured for your
+system. `HOSTNAME` is set in the script. If `HOSTS_FILE` is not set, the
+hosts-file operation fails, but the script can continue to discovery. Setting
 `HDHOMERUN_DISCOVER_URL` does not bypass the hosts-file operation. Do not
 run it against a hosts file you are not prepared to modify.
 
